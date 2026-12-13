@@ -192,10 +192,14 @@ async function syncFromKavita() {
   if (activeSeriesIds.length > 0) {
     const placeholders = activeSeriesIds.map(() => "?").join(",");
     db.prepare(`DELETE FROM series WHERE id NOT IN (${placeholders})`).run(...activeSeriesIds);
+  } else {
+    db.prepare("DELETE FROM series").run();
   }
   if (activeChapterIds.length > 0) {
     const placeholders = activeChapterIds.map(() => "?").join(",");
     db.prepare(`DELETE FROM chapters WHERE id NOT IN (${placeholders})`).run(...activeChapterIds);
+  } else {
+    db.prepare("DELETE FROM chapters").run();
   }
 }
 
