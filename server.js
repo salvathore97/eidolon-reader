@@ -126,6 +126,9 @@ async function syncFromKavita() {
       updated_at = excluded.updated_at
   `);
 
+  const activeSeriesIds = [];
+  const activeChapterIds = [];
+
   for (const lib of libEntries) {
     const libId = String(lib.id);
     const libSub = findLink(lib.link, "subsection");
@@ -136,6 +139,7 @@ async function syncFromKavita() {
 
     for (const s of seriesEntries) {
       const seriesId = String(s.id);
+      activeSeriesIds.push(seriesId);
       const coverLink = findLink(s.link, "opds-spec.org/image");
       upsertSeries.run({
         id: seriesId,
@@ -159,6 +163,7 @@ async function syncFromKavita() {
         const chId = String(ch.id);
         if (seen.has(chId)) continue;
         seen.add(chId);
+        activeChapterIds.push(chId);
 
         const streamLink = findLink(ch.link, "opds-pse/stream");
         if (!streamLink) continue;
@@ -182,6 +187,15 @@ async function syncFromKavita() {
         });
       }
     }
+  }
+
+  if (activeSeriesIds.length > 0) {
+    const placeholders = activeSeriesIds.map(() => "?").join(",");
+    db.prepare(`DELETE FROM series WHERE id NOT IN (${placeholders})`).run(...activeSeriesIds);
+  }
+  if (activeChapterIds.length > 0) {
+    const placeholders = activeChapterIds.map(() => "?").join(",");
+    db.prepare(`DELETE FROM chapters WHERE id NOT IN (${placeholders})`).run(...activeChapterIds);
   }
 }
 
