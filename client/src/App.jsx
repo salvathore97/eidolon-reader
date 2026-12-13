@@ -116,7 +116,10 @@ export default function App() {
     return (
       <div className="min-h-screen bg-black text-slate-100 flex flex-col select-none">
         {showHud && (
-          <header className="fixed top-0 inset-x-0 z-30 bg-black/85 backdrop-blur-md border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2">
+          <header
+            style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+            className="fixed top-0 inset-x-0 z-30 bg-black/90 backdrop-blur-md border-b border-white/10 px-3 pb-2.5 flex items-center justify-between gap-2"
+          >
             <button
               onClick={() => setView("series")}
               className="p-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 transition"
@@ -197,7 +200,10 @@ export default function App() {
         </main>
 
         {showHud && (
-          <footer className="fixed bottom-0 inset-x-0 z-30 bg-black/85 backdrop-blur-md border-t border-white/10 px-4 py-3 flex items-center justify-between gap-3">
+          <footer
+            style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+            className="fixed bottom-0 inset-x-0 z-30 bg-black/90 backdrop-blur-md border-t border-white/10 px-4 pt-3 flex items-center justify-between gap-3"
+          >
             <button
               disabled={!hasPrev}
               onClick={() => openChapter(activeChapterIdx - 1)}
@@ -221,7 +227,10 @@ export default function App() {
   if (view === "series" && activeSeries) {
     return (
       <div className="min-h-screen bg-[#090b10] text-slate-100 pb-10">
-        <header className="sticky top-0 z-20 bg-[#090b10]/90 backdrop-blur border-b border-white/10 px-4 py-3 flex items-center justify-between">
+        <header
+          style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top))" }}
+          className="sticky top-0 z-20 bg-[#090b10]/90 backdrop-blur border-b border-white/10 px-4 pb-3 flex items-center justify-between"
+        >
           <button
             onClick={() => setView("library")}
             className="flex items-center gap-2 text-sm text-slate-300 hover:text-white"
@@ -304,7 +313,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#090b10] text-slate-100 pb-12">
-      <header className="sticky top-0 z-20 bg-[#090b10]/90 backdrop-blur border-b border-white/10 px-4 py-3.5 flex items-center justify-between">
+      <header
+        style={{ paddingTop: "max(0.875rem, env(safe-area-inset-top))" }}
+        className="sticky top-0 z-20 bg-[#090b10]/90 backdrop-blur border-b border-white/10 px-4 pb-3.5 flex items-center justify-between"
+      >
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 to-cyan-500 flex items-center justify-center font-black text-sm">
             E
