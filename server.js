@@ -12,8 +12,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const KAVITA_OPDS_URL = (process.env.KAVITA_OPDS_URL || "").replace(/\/+$/, "");
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const PAGE_CACHE_DIR = path.join(DATA_DIR, "page_cache");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(PAGE_CACHE_DIR, { recursive: true });
 const db = new Database(path.join(DATA_DIR, "eidolon.db"));
 
 db.exec(`
@@ -242,7 +244,7 @@ app.get("/api/series/:id", async (req, res) => {
     if (!series) return res.status(404).json({ error: "Serie no encontrada" });
 
     const chapters = db
-      .prepare("SELECT * FROM chapters WHERE series_id = ? ORDER BY sort_order ASC, id ASC")
+      .prepare("SELECT * FROM chapters WHERE series_id = ? ORDER BY sort_order ASC, CAST(id AS INTEGER) ASC")
       .all(series.id);
     res.json({ series, chapters });
   } catch (err) {
@@ -292,6 +294,30 @@ app.get("/api/stats", (_req, res) => {
   res.json({ series: seriesStats, chapters: chapterStats, pages: pageStats });
 });
 
+async function getPageBuffer(ch, pageNum) {
+  const safeCh = String(ch.id).replace(/[^a-zA-Z0-9_-]/g, "_");
+  const cacheFile = path.join(PAGE_CACHE_DIR, `${safeCh}_${pageNum}.bin`);
+  const metaFile = path.join(PAGE_CACHE_DIR, `${safeCh}_${pageNum}.meta`);
+
+  if (fs.existsSync(cacheFile)) {
+    const contentType = fs.existsSync(metaFile)
+      ? fs.readFileSync(metaFile, "utf8")
+      : "image/jpeg";
+    return { buf: fs.readFileSync(cacheFile), contentType };
+  }
+
+  const pagePath = ch.stream_template.replace("{pageNumber}", String(pageNum));
+  const upstream = await fetch(`${getKavitaOrigin()}${pagePath}`);
+  if (!upstream.ok) {
+    throw new Error(`Upstream ${upstream.status}`);
+  }
+  const contentType = upstream.headers.get("content-type") || "image/jpeg";
+  const buf = Buffer.from(await upstream.arrayBuffer());
+  fs.writeFileSync(cacheFile, buf);
+  fs.writeFileSync(metaFile, contentType);
+  return { buf, contentType };
+}
+
 app.get("/api/page/:chapterId/:pageNum", async (req, res) => {
   try {
     const ch = db.prepare("SELECT * FROM chapters WHERE id = ?").get(req.params.chapterId);
@@ -304,13 +330,9 @@ app.get("/api/page/:chapterId/:pageNum", async (req, res) => {
       ON CONFLICT(chapter_id, page_number) DO UPDATE SET views = views + 1
     `).run(ch.id, pageNum);
 
-    const pagePath = ch.stream_template.replace("{pageNumber}", String(req.params.pageNum));
-    const upstream = await fetch(`${getKavitaOrigin()}${pagePath}`);
-    if (!upstream.ok) return res.status(upstream.status).send("Error cargando página");
-
-    res.setHeader("Content-Type", upstream.headers.get("content-type") || "image/jpeg");
+    const { buf, contentType } = await getPageBuffer(ch, pageNum);
+    res.setHeader("Content-Type", contentType);
     res.setHeader("Cache-Control", "public, max-age=86400");
-    const buf = Buffer.from(await upstream.arrayBuffer());
     res.send(buf);
   } catch (err) {
     res.status(500).send(err.message);
@@ -329,16 +351,13 @@ async function buildPdfFromChapters(chapters, filename, res) {
   for (const ch of chapters) {
     const total = Math.max(1, Number(ch.page_count || 1));
     for (let p = 0; p < total; p++) {
-      const pagePath = ch.stream_template.replace("{pageNumber}", String(p));
-      const upstream = await fetch(`${origin}${pagePath}`);
-      if (!upstream.ok) continue;
-      const imgBuf = Buffer.from(await upstream.arrayBuffer());
       try {
+        const { buf: imgBuf } = await getPageBuffer(ch, p);
         const img = doc.openImage(imgBuf);
         doc.addPage({ size: [img.width, img.height], margin: 0 });
         doc.image(img, 0, 0, { width: img.width, height: img.height });
       } catch {
-        // Skip unsupported image buffer if any
+        // Skip failed or unsupported image
       }
     }
   }
@@ -362,7 +381,7 @@ app.get("/api/series/:seriesId/pdf", async (req, res) => {
     if (!series) return res.status(404).json({ error: "Serie no encontrada" });
     db.prepare("UPDATE chapters SET pdf_downloads = COALESCE(pdf_downloads, 0) + 1 WHERE series_id = ?").run(series.id);
     const chapters = db
-      .prepare("SELECT * FROM chapters WHERE series_id = ? ORDER BY sort_order ASC, id ASC")
+      .prepare("SELECT * FROM chapters WHERE series_id = ? ORDER BY sort_order ASC, CAST(id AS INTEGER) ASC")
       .all(series.id);
     await buildPdfFromChapters(chapters, `${series.title}_Completo`, res);
   } catch (err) {

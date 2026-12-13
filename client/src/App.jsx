@@ -159,6 +159,18 @@ export default function App() {
     return Array.from({ length: total }, (_, i) => i);
   }, [activeChapter]);
 
+  // Preload next 2 pages in paged mode so turning pages is instant
+  useEffect(() => {
+    if (view !== "reader" || !activeChapter || readerMode !== "paged") return;
+    const total = pageNumbers.length;
+    for (const nextP of [pageIdx + 1, pageIdx + 2]) {
+      if (nextP < total) {
+        const img = new Image();
+        img.src = `/api/page/${activeChapter.id}/${nextP}`;
+      }
+    }
+  }, [view, activeChapter, readerMode, pageIdx, pageNumbers.length]);
+
   if (view === "reader" && activeChapter) {
     const hasPrev = activeChapterIdx > 0;
     const hasNext = activeChapterIdx < chapters.length - 1;
@@ -207,22 +219,36 @@ export default function App() {
           {readerMode === "vertical" ? (
             <div className="w-full max-w-2xl mx-auto flex flex-col gap-1">
               {pageNumbers.map((p) => (
-                <img
+                <div
                   key={`${activeChapter.id}-${p}`}
-                  src={`/api/page/${activeChapter.id}/${p}`}
-                  alt={`Página ${p + 1}`}
-                  loading="lazy"
-                  className="w-full h-auto bg-zinc-900"
-                />
+                  className="w-full min-h-[65vh] bg-zinc-950 flex items-center justify-center relative"
+                >
+                  <span className="absolute text-xs text-zinc-600 pointer-events-none">
+                    Cargando página {p + 1}...
+                  </span>
+                  <img
+                    src={`/api/page/${activeChapter.id}/${p}`}
+                    alt={`Página ${p + 1}`}
+                    loading={p < 3 ? "eager" : "lazy"}
+                    decoding="async"
+                    className="relative z-10 w-full h-auto"
+                  />
+                </div>
               ))}
             </div>
           ) : (
             <div className="w-full max-w-2xl mx-auto flex flex-col items-center px-2">
-              <img
-                src={`/api/page/${activeChapter.id}/${pageIdx}`}
-                alt={`Página ${pageIdx + 1}`}
-                className="max-h-[82vh] w-auto object-contain rounded"
-              />
+              <div className="min-h-[75vh] w-full flex items-center justify-center relative">
+                <span className="absolute text-xs text-zinc-500 pointer-events-none">
+                  Cargando página {pageIdx + 1}...
+                </span>
+                <img
+                  key={`${activeChapter.id}-${pageIdx}`}
+                  src={`/api/page/${activeChapter.id}/${pageIdx}`}
+                  alt={`Página ${pageIdx + 1}`}
+                  className="relative z-10 max-h-[82vh] w-auto object-contain rounded"
+                />
+              </div>
               <div
                 onClick={(e) => e.stopPropagation()}
                 className="mt-3 flex items-center gap-4 text-xs text-slate-300"
