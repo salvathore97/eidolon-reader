@@ -1,0 +1,16 @@
+{
+  "name": "eidolon-reader",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "build": "cd client && npm install && npm run build"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1",
+    "express": "^4.21.2",
+    "fast-xml-parser": "^4.5.3",
+    "pdfkit": "^0.16.0"
+  }
+}
