@@ -33,6 +33,7 @@ export default function App() {
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
   const [progressMap, setProgressMap] = useState({});
+  const [coverVersion, setCoverVersion] = useState(() => Date.now());
 
   const deviceId = useMemo(() => getDeviceId(), []);
 
@@ -45,6 +46,7 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Error cargando biblioteca");
       setSeriesList(data.series || []);
+      if (sync) setCoverVersion(Date.now());
     } catch (e) {
       setError(e.message);
     } finally {
@@ -69,6 +71,49 @@ export default function App() {
     loadLibrary(false);
     loadProgress();
   }, []);
+
+  useEffect(() => {
+    let ws;
+    let reconnectTimer;
+    let closedByCleanup = false;
+
+    function connectWs() {
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg?.type === "library-updated") {
+            setCoverVersion(Date.now());
+            loadLibrary(false);
+            if (activeSeries?.id) {
+              fetch(`/api/series/${activeSeries.id}`)
+                .then((r) => (r.ok ? r.json() : null))
+                .then((data) => {
+                  if (data?.series) setActiveSeries(data.series);
+                  if (data?.chapters) setChapters(data.chapters);
+                })
+                .catch(() => {});
+            }
+          }
+        } catch {
+          // ignore
+        }
+      };
+      ws.onclose = () => {
+        if (!closedByCleanup) {
+          reconnectTimer = setTimeout(connectWs, 5000);
+        }
+      };
+    }
+
+    connectWs();
+    return () => {
+      closedByCleanup = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
+  }, [activeSeries?.id]);
 
   async function openSeries(s, sync = false) {
     try {
@@ -255,7 +300,7 @@ export default function App() {
           <div className="flex gap-4 items-start">
             {activeSeries.cover_path && (
               <img
-                src={`/api/image?path=${encodeURIComponent(activeSeries.cover_path)}`}
+                src={`/api/image?path=${encodeURIComponent(activeSeries.cover_path)}&v=${encodeURIComponent(activeSeries.updated_at || "")}&t=${coverVersion}`}
                 alt={activeSeries.title}
                 className="w-28 sm:w-36 aspect-[2/3] object-cover rounded-xl shadow-lg border border-white/10 shrink-0"
               />
@@ -369,7 +414,7 @@ export default function App() {
                   <div className="aspect-[2/3] w-full bg-zinc-900 overflow-hidden">
                     {s.cover_path ? (
                       <img
-                        src={`/api/image?path=${encodeURIComponent(s.cover_path)}`}
+                        src={`/api/image?path=${encodeURIComponent(s.cover_path)}&v=${encodeURIComponent(s.updated_at || "")}&t=${coverVersion}`}
                         alt={s.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
                       />

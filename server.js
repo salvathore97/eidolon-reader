@@ -1,4 +1,6 @@
 import express from "express";
+import http from "node:http";
+import { WebSocketServer } from "ws";
 import Database from "better-sqlite3";
 import { XMLParser } from "fast-xml-parser";
 import PDFDocument from "pdfkit";
@@ -257,7 +259,7 @@ app.get("/api/image", async (req, res) => {
     const upstream = await fetch(`${getKavitaOrigin()}${rel}`);
     if (!upstream.ok) return res.status(upstream.status).send("Upstream image error");
     res.setHeader("Content-Type", upstream.headers.get("content-type") || "image/jpeg");
-    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     const buf = Buffer.from(await upstream.arrayBuffer());
     res.send(buf);
   } catch (err) {
@@ -388,6 +390,45 @@ app.get("/api/progress/:deviceId", (req, res) => {
   res.json({ progress: rows });
 });
 
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: "/ws" });
+
+function getLibrarySnapshot() {
+  const s = db.prepare("SELECT id, title, cover_path, updated_at FROM series ORDER BY id ASC").all();
+  const c = db.prepare("SELECT id, title, page_count, updated_at FROM chapters ORDER BY id ASC").all();
+  return JSON.stringify({ s, c });
+}
+
+function broadcastLibraryUpdate() {
+  const payload = JSON.stringify({ type: "library-updated", ts: Date.now() });
+  for (const client of wss.clients) {
+    if (client.readyState === 1) {
+      client.send(payload);
+    }
+  }
+}
+
+async function syncAndBroadcastIfChanged(forceBroadcast = false) {
+  if (!KAVITA_OPDS_URL) return false;
+  const before = getLibrarySnapshot();
+  await syncFromKavita();
+  const after = getLibrarySnapshot();
+  const changed = before !== after;
+  if (changed || forceBroadcast) {
+    broadcastLibraryUpdate();
+  }
+  return changed;
+}
+
+app.post("/api/sync-notify", async (_req, res) => {
+  try {
+    const changed = await syncAndBroadcastIfChanged(true);
+    res.json({ ok: true, changed });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 const clientDist = path.join(__dirname, "client", "dist");
 if (fs.existsSync(clientDist)) {
   app.use(express.static(clientDist));
@@ -396,9 +437,12 @@ if (fs.existsSync(clientDist)) {
   });
 }
 
-app.listen(PORT, () => {
+server.listen(PORT, () => {
   console.log(`EIDOLON Reader listening on port ${PORT}`);
   if (KAVITA_OPDS_URL) {
     syncFromKavita().catch((e) => console.error("Initial OPDS sync error:", e.message));
+    setInterval(() => {
+      syncAndBroadcastIfChanged(false).catch(() => {});
+    }, 30000);
   }
 });
