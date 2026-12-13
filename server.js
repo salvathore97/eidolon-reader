@@ -43,7 +43,16 @@ db.exec(`
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (device_id, chapter_id)
   );
+  CREATE TABLE IF NOT EXISTS page_views (
+    chapter_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL,
+    views INTEGER DEFAULT 0,
+    PRIMARY KEY (chapter_id, page_number)
+  );
 `);
+
+try { db.exec("ALTER TABLE chapters ADD COLUMN views INTEGER DEFAULT 0"); } catch {}
+try { db.exec("ALTER TABLE chapters ADD COLUMN pdf_downloads INTEGER DEFAULT 0"); } catch {}
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -190,7 +199,10 @@ app.get("/api/series", async (req, res) => {
       await syncFromKavita();
     }
     const rows = db.prepare(`
-      SELECT s.*, (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id) as chapter_count
+      SELECT s.*,
+        (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id) as chapter_count,
+        (SELECT COALESCE(SUM(c.views), 0) FROM chapters c WHERE c.series_id = s.id) as total_views,
+        (SELECT COALESCE(SUM(c.pdf_downloads), 0) FROM chapters c WHERE c.series_id = s.id) as total_pdf_downloads
       FROM series s
       ORDER BY s.title ASC
     `).all();
@@ -235,10 +247,42 @@ app.get("/api/image", async (req, res) => {
   }
 });
 
+app.post("/api/chapter/:chapterId/view", (req, res) => {
+  db.prepare("UPDATE chapters SET views = COALESCE(views, 0) + 1 WHERE id = ?").run(req.params.chapterId);
+  res.json({ ok: true });
+});
+
+app.get("/api/stats", (_req, res) => {
+  const seriesStats = db.prepare(`
+    SELECT s.id, s.title,
+      COALESCE(SUM(c.views), 0) as total_views,
+      COALESCE(SUM(c.pdf_downloads), 0) as total_pdf_downloads
+    FROM series s
+    LEFT JOIN chapters c ON c.series_id = s.id
+    GROUP BY s.id
+  `).all();
+  const chapterStats = db.prepare(`
+    SELECT id, series_id, title, COALESCE(views, 0) as views, COALESCE(pdf_downloads, 0) as pdf_downloads
+    FROM chapters
+    ORDER BY sort_order ASC, id ASC
+  `).all();
+  const pageStats = db.prepare(`
+    SELECT chapter_id, page_number, views FROM page_views ORDER BY chapter_id ASC, page_number ASC
+  `).all();
+  res.json({ series: seriesStats, chapters: chapterStats, pages: pageStats });
+});
+
 app.get("/api/page/:chapterId/:pageNum", async (req, res) => {
   try {
     const ch = db.prepare("SELECT * FROM chapters WHERE id = ?").get(req.params.chapterId);
     if (!ch) return res.status(404).send("Capítulo no encontrado");
+
+    const pageNum = Number(req.params.pageNum || 0);
+    db.prepare(`
+      INSERT INTO page_views (chapter_id, page_number, views)
+      VALUES (?, ?, 1)
+      ON CONFLICT(chapter_id, page_number) DO UPDATE SET views = views + 1
+    `).run(ch.id, pageNum);
 
     const pagePath = ch.stream_template.replace("{pageNumber}", String(req.params.pageNum));
     const upstream = await fetch(`${getKavitaOrigin()}${pagePath}`);
@@ -285,6 +329,7 @@ app.get("/api/chapter/:chapterId/pdf", async (req, res) => {
   try {
     const ch = db.prepare("SELECT * FROM chapters WHERE id = ?").get(req.params.chapterId);
     if (!ch) return res.status(404).json({ error: "Capítulo no encontrado" });
+    db.prepare("UPDATE chapters SET pdf_downloads = COALESCE(pdf_downloads, 0) + 1 WHERE id = ?").run(ch.id);
     await buildPdfFromChapters([ch], ch.title, res);
   } catch (err) {
     if (!res.headersSent) res.status(500).json({ error: err.message });
@@ -295,6 +340,7 @@ app.get("/api/series/:seriesId/pdf", async (req, res) => {
   try {
     const series = db.prepare("SELECT * FROM series WHERE id = ?").get(req.params.seriesId);
     if (!series) return res.status(404).json({ error: "Serie no encontrada" });
+    db.prepare("UPDATE chapters SET pdf_downloads = COALESCE(pdf_downloads, 0) + 1 WHERE series_id = ?").run(series.id);
     const chapters = db
       .prepare("SELECT * FROM chapters WHERE series_id = ? ORDER BY sort_order ASC, id ASC")
       .all(series.id);

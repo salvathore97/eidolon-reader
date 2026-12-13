@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
   FileDown,
   RefreshCw,
   ScrollText,
@@ -93,12 +94,16 @@ export default function App() {
     setView("reader");
     const ch = chapters[idx];
     if (ch) {
+      fetch(`/api/chapter/${ch.id}/view`, { method: "POST" }).catch(() => {});
       fetch("/api/progress", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deviceId, chapterId: ch.id, pageNumber: 1 }),
       }).catch(() => {});
       setProgressMap((prev) => ({ ...prev, [ch.id]: 1 }));
+      setChapters((prev) =>
+        prev.map((item, i) => (i === idx ? { ...item, views: (item.views || 0) + 1 } : item))
+      );
     }
   }
 
@@ -290,8 +295,12 @@ export default function App() {
                       <p className={`text-sm font-medium truncate ${read ? "text-slate-400" : "text-white"}`}>
                         {ch.title}
                       </p>
-                      <p className="text-[11px] text-slate-500">
-                        {ch.page_count} pág. {read ? "• Leído" : ""}
+                      <p className="text-[11px] text-slate-500 flex items-center gap-2">
+                        <span>{ch.page_count} pág.</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Eye className="w-3 h-3" /> {ch.views || 0}
+                        </span>
+                        {read ? <span>• Leído</span> : null}
                       </p>
                     </div>
                   </button>
@@ -372,7 +381,12 @@ export default function App() {
                   </div>
                   <div className="p-3">
                     <h2 className="text-sm font-semibold line-clamp-1">{s.title}</h2>
-                    <p className="text-[11px] text-slate-400 mt-0.5">{s.chapter_count} capítulos</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+                      <span>{s.chapter_count} cap.</span>
+                      <span className="inline-flex items-center gap-1 text-cyan-400">
+                        <Eye className="w-3 h-3" /> {s.total_views || 0}
+                      </span>
+                    </p>
                   </div>
                 </button>
                 <a
